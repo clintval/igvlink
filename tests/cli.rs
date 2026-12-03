@@ -263,3 +263,87 @@ fn help_opens_and_closes_in_magenta() {
         "{help}"
     );
 }
+
+/// Write an executable script called `name` into `dir` that appends its arguments to `log`.
+#[cfg(target_os = "linux")]
+fn fake_program(dir: &Path, name: &str, log: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let script = dir.join(name);
+    let body = format!("#!/bin/sh\necho \"{name} $*\" >> '{}'\n", log.display());
+    std::fs::write(&script, body).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn registers_and_unregisters_for_the_user() {
+    let home = tempfile::tempdir().unwrap();
+    let bin = home.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let calls = home.path().join("calls.log");
+    fake_program(&bin, "xdg-mime", &calls);
+    fake_program(&bin, "update-desktop-database", &calls);
+    let mimeapps = home.path().join(".config/mimeapps.list");
+    std::fs::create_dir_all(mimeapps.parent().unwrap()).unwrap();
+    std::fs::write(
+        &mimeapps,
+        "[Default Applications]\nx-scheme-handler/igv=igvlink.desktop\n",
+    )
+    .unwrap();
+
+    let run = |command: &str| {
+        let mut igvlink = Command::cargo_bin("igvlink").unwrap();
+        let _ = igvlink
+            .arg(command)
+            .env("HOME", home.path())
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .env_remove("XDG_DATA_HOME")
+            .env_remove("XDG_CONFIG_HOME");
+        igvlink.assert().success()
+    };
+
+    let _ = run("register").stdout(predicate::str::contains("igvlink.desktop as the handler"));
+    let entry = home
+        .path()
+        .join(".local/share/applications/igvlink.desktop");
+    let handler = home.path().join(".local/share/igvlink/igv-handler");
+    assert!(
+        std::fs::read_to_string(&entry)
+            .unwrap()
+            .contains("x-scheme-handler/igv;")
+    );
+    assert!(handler.exists());
+    let log = std::fs::read_to_string(&calls).unwrap();
+    assert!(
+        log.contains("xdg-mime default igvlink.desktop x-scheme-handler/igv"),
+        "{log}"
+    );
+    assert!(log.contains("update-desktop-database"), "{log}");
+
+    let _ = run("unregister").stdout("Removed the handler of igv:// links\n");
+    assert!(!entry.exists());
+    assert!(!handler.exists());
+    assert_eq!(
+        std::fs::read_to_string(&mimeapps).unwrap(),
+        "[Default Applications]\n"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn notifies_about_failures() {
+    let dir = tempfile::tempdir().unwrap();
+    let calls = dir.path().join("calls.log");
+    fake_program(dir.path(), "notify-send", &calls);
+    let port = unused_port();
+    let _ = igvlink(port)
+        .env("PATH", format!("{}:/usr/bin:/bin", dir.path().display()))
+        .args(["open", "--no-start", "--notify", "igv://goto?locus=TP53"])
+        .assert()
+        .failure();
+    let log = std::fs::read_to_string(&calls).unwrap();
+    assert_eq!(
+        log,
+        format!("notify-send igvlink IGV is not running on port {port}\n")
+    );
+}

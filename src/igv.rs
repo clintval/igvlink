@@ -49,8 +49,21 @@ pub fn home() -> PathBuf {
 /// means the request succeeded. IGV closes the connection without answering when a request fails
 /// inside it, which is an `UnexpectedEof` error.
 pub fn request(port: u16, path: &str, timeout: Duration) -> std::io::Result<String> {
-    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    let mut stream = TcpStream::connect_timeout(&address, timeout)?;
+    exchange(connect(port, timeout)?, port, path, timeout)
+}
+
+/// Connect to IGV's batch port.
+fn connect(port: u16, timeout: Duration) -> std::io::Result<TcpStream> {
+    TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), timeout)
+}
+
+/// Send a GET request for `path` over a connection to IGV, and return the response body.
+fn exchange(
+    mut stream: TcpStream,
+    port: u16,
+    path: &str,
+    timeout: Duration,
+) -> std::io::Result<String> {
     stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(timeout))?;
     write!(
@@ -112,9 +125,11 @@ pub enum PortState {
 
 /// Find out whether IGV answers on `port`, waiting up to `timeout` for an answer.
 pub fn probe(port: u16, timeout: Duration) -> PortState {
-    match request(port, "/ping", timeout) {
+    let Ok(stream) = connect(port, timeout) else {
+        return PortState::Closed;
+    };
+    match exchange(stream, port, "/ping", timeout) {
         Ok(_) => PortState::Answering,
-        Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => PortState::Closed,
         Err(_) => PortState::Stuck,
     }
 }
