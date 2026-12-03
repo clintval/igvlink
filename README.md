@@ -61,7 +61,7 @@ Build a link from the command line, with local paths made absolute:
 igv://load?file=%2Fdata%2Fsample.bam&genome=hg38&locus=TP53
 ```
 
-GitHub, Slack, and most email clients only allow web links, so add `--web` for a link through [a small page](https://clintval.github.io/igvlink/) that opens IGV:
+For GitHub, Slack, and email, add `--web` to link through [a redirect page](https://clintval.github.io/igvlink/):
 
 ```console
 ❯ igvlink link --web --genome hg38 --locus TP53
