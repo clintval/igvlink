@@ -2,6 +2,13 @@
 
 ---
 
+[![Install with bioconda](https://img.shields.io/badge/Install%20with-bioconda-brightgreen.svg)](http://bioconda.github.io/recipes/igvlink/README.html)
+[![Anaconda Version](https://anaconda.org/bioconda/igvlink/badges/version.svg)](http://bioconda.github.io/recipes/igvlink/README.html)
+[![Build Status](https://github.com/clintval/igvlink/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/clintval/igvlink/actions/workflows/ci.yml?query=branch%3Amain)
+[![Coverage Status](https://coveralls.io/repos/github/clintval/igvlink/badge.svg?branch=main)](https://coveralls.io/github/clintval/igvlink?branch=main)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Language](https://img.shields.io/badge/language-rust-dea588.svg)](https://www.rust-lang.org/)
+
 Magically open `igv://` links in [IGV desktop](https://igv.org/doc/desktop/), starting IGV when it is not running.
 
 ## Install
