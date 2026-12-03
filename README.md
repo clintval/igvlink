@@ -43,12 +43,14 @@ Remove it with `igvlink unregister`.
 
 An `igv://` link maps onto IGV's [batch port API](https://igv.org/doc/desktop/UserGuide/advanced/external_control/):
 
-| Link                                      | Effect                                                                  |
-| ----------------------------------------- | ----------------------------------------------------------------------- |
-| `igv://goto?locus=chr1:1000-2000`         | Go to a locus, a gene, or space-separated loci                          |
-| `igv://load?genome=hg38&locus=TP53`       | Switch genomes, then go to a locus                                      |
-| `igv://load?file=URL_OR_PATH[,…]&locus=…` | Load files, with optional `index`, `genome`, `name`, `format`, `merge`  |
-| `igv://execute?command=sort%20base`       | Run one batch command that cannot write files or change settings        |
+| Link                                | Effect                                           |
+| ----------------------------------- | ------------------------------------------------ |
+| `igv://goto?locus=TP53`             | Go to a locus, a gene, or space-separated loci   |
+| `igv://load?genome=hg38&locus=TP53` | Switch genomes, then go to a locus               |
+| `igv://load?file=a.bam&locus=TP53`  | Load comma-separated files, then go to a locus   |
+| `igv://execute?command=sort%20base` | Run one batch command that changes only the view |
+
+A `load` link also takes `index`, `genome`, `name`, `format`, and `merge`.
 
 Build a link from the command line, with local paths made absolute:
 
