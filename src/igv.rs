@@ -47,7 +47,7 @@ pub fn home() -> PathBuf {
 ///
 /// IGV answers `204 No Content` on success and `200` with a message otherwise, so an empty body
 /// means the request succeeded. IGV closes the connection without answering when a request fails
-/// inside it, such as a `goto` before a genome has loaded; that is an `UnexpectedEof` error.
+/// inside it, which is an `UnexpectedEof` error.
 pub fn request(port: u16, path: &str, timeout: Duration) -> std::io::Result<String> {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let mut stream = TcpStream::connect_timeout(&address, timeout)?;
@@ -80,9 +80,10 @@ pub fn request(port: u16, path: &str, timeout: Duration) -> std::io::Result<Stri
     Ok(body.trim().to_string())
 }
 
-/// Wait up to `timeout` for IGV to finish loading a genome, since IGV opens its port first.
+/// Wait up to `timeout` for IGV to finish loading a genome.
 ///
-/// A genome IGV does not list has no path, so this gives up quietly rather than failing.
+/// IGV opens its port before its startup genome loads, and a `goto` that arrives first crashes the
+/// thread that serves the port. A genome IGV does not list has no path, so this gives up quietly.
 fn wait_for_genome(port: u16, timeout: Duration) {
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
@@ -98,25 +99,29 @@ fn wait_for_genome(port: u16, timeout: Duration) {
     }
 }
 
-/// Send a request, retrying while IGV closes the connection without answering, until `timeout`.
-fn request_with_retries(port: u16, path: &str, timeout: Duration) -> std::io::Result<String> {
-    let deadline = Instant::now() + timeout;
-    loop {
-        match request(port, path, timeout) {
-            Err(error)
-                if error.kind() == std::io::ErrorKind::UnexpectedEof
-                    && Instant::now() < deadline =>
-            {
-                thread::sleep(Duration::from_secs(1));
-            }
-            result => return result,
-        }
+/// The state of IGV's batch port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PortState {
+    /// IGV answers requests.
+    Answering,
+    /// Nothing listens on the port, so IGV is not running or its port is off.
+    Closed,
+    /// Something accepts connections but does not answer, as IGV does after an internal error.
+    Stuck,
+}
+
+/// Find out whether IGV answers on `port`, waiting up to `timeout` for an answer.
+pub fn probe(port: u16, timeout: Duration) -> PortState {
+    match request(port, "/ping", timeout) {
+        Ok(_) => PortState::Answering,
+        Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => PortState::Closed,
+        Err(_) => PortState::Stuck,
     }
 }
 
 /// Return whether IGV answers on `port`.
 pub fn is_running(port: u16) -> bool {
-    request(port, "/ping", Duration::from_secs(2)).is_ok()
+    probe(port, Duration::from_secs(3)) == PortState::Answering
 }
 
 /// Return the command that starts IGV.
@@ -240,16 +245,29 @@ pub fn wait_until_running(port: u16, timeout: Duration) -> Result<()> {
 pub fn open_link(link: &str, start: bool, timeout: Duration) -> Result<String> {
     let port = igv_port(None);
     let path = to_port_path(link)?;
-    if !is_running(port) {
-        if !start {
-            bail!("IGV is not running on port {port}");
+    match probe(port, Duration::from_secs(3)) {
+        PortState::Answering => {}
+        PortState::Stuck => bail!(
+            "IGV is running but does not answer on port {port}, which happens after an internal \
+             error in IGV; quit IGV and try again"
+        ),
+        PortState::Closed if !start => bail!("IGV is not running on port {port}"),
+        PortState::Closed => {
+            launch()?;
+            wait_until_running(port, timeout)?;
+            wait_for_genome(port, timeout.min(Duration::from_secs(30)));
         }
-        launch()?;
-        wait_until_running(port, timeout)?;
-        wait_for_genome(port, timeout.min(Duration::from_secs(30)));
     }
-    let response = request_with_retries(port, &path, timeout)
-        .with_context(|| format!("IGV did not carry out {link}"))?;
+    let response = request(port, &path, timeout).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::UnexpectedEof {
+            anyhow::anyhow!(
+                "IGV hit an internal error carrying out {link}; if later links do nothing, quit \
+                 IGV and try again"
+            )
+        } else {
+            anyhow::Error::new(error).context(format!("IGV did not carry out {link}"))
+        }
+    })?;
     if response.to_ascii_lowercase().starts_with("error") {
         bail!("{response}");
     }
@@ -315,10 +333,17 @@ mod tests {
     }
 
     #[test]
-    fn retries_until_igv_answers() {
-        let port = serve(vec![None, None, Some("HTTP/1.1 204 No Content\r\n\r\n")]);
-        let response = request_with_retries(port, "/goto?locus=TP53", Duration::from_secs(10));
-        assert_eq!(response.unwrap(), "");
+    fn probes_the_port() {
+        let answering = serve(vec![Some("HTTP/1.1 204 No Content\r\n\r\n")]);
+        assert_eq!(
+            probe(answering, Duration::from_secs(5)),
+            PortState::Answering
+        );
+        let stuck = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = stuck.local_addr().unwrap().port();
+        assert_eq!(probe(port, Duration::from_millis(300)), PortState::Stuck);
+        drop(stuck);
+        assert_eq!(probe(port, Duration::from_millis(300)), PortState::Closed);
     }
 
     #[test]
