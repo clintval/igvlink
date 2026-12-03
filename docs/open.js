@@ -35,18 +35,39 @@ function openLink() {
   link.href = given;
   link.textContent = given;
   show("opening");
-  const opened = Date.now();
-  window.addEventListener("blur", function leaveOnce() {
-    if (Date.now() - opened > 750) {
-      window.removeEventListener("blur", leaveOnce);
-      leave();
-    }
-  });
+  watchForIgv();
   window.location.replace(given);
 }
 
-// Close this tab once IGV takes focus, if the browser allows it, or else go back. Blurs in the
-// first moments come from the browser asking to open igvlink, and leaving then would cancel it.
+// Leave once IGV takes focus. A browser may ask before opening igvlink the first time, and
+// leaving then would cancel it, so the first link waits until the browser regains focus.
+function watchForIgv() {
+  let firstTime = true;
+  try {
+    firstTime = localStorage.getItem("igvlink.opened") === null;
+    localStorage.setItem("igvlink.opened", "1");
+  } catch {
+    // Storage may be blocked, in which case every link is treated as the first.
+  }
+  if (firstTime) {
+    window.addEventListener("blur", () => {
+      window.addEventListener("focus", leave, { once: true });
+    }, { once: true });
+    return;
+  }
+  const opened = Date.now();
+  const timer = setInterval(() => {
+    const elapsed = Date.now() - opened;
+    if (elapsed > 120000) {
+      clearInterval(timer);
+    } else if (elapsed > 500 && !document.hasFocus()) {
+      clearInterval(timer);
+      leave();
+    }
+  }, 250);
+}
+
+// Close this tab if the browser allows it, or else go back to the page with the link.
 function leave() {
   window.close();
   if (!window.closed && window.history.length > 1) {
