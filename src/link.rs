@@ -194,10 +194,13 @@ pub fn to_launch_args(link: &str) -> Option<Vec<String>> {
     values.sort_by_key(|(flag, _)| order.iter().position(|f| f == flag));
     let mut args = Vec::new();
     for (flag, value) in values {
-        if !flag.is_empty() {
+        if flag.is_empty() {
+            // IGV splits --name and --indexFile on commas but takes each file as its own argument.
+            args.extend(value.split(',').filter(|f| !f.is_empty()).map(String::from));
+        } else {
             args.push(flag);
+            args.push(value);
         }
-        args.push(value);
     }
     Some(args)
 }
@@ -388,6 +391,10 @@ mod tests {
     )]
     #[case("igv://load?genome=hg38&locus=TP53", Some(vec!["--genome", "hg38", "--locus", "TP53"]))]
     #[case("igv://load?genome=hg38", None)]
+    #[case(
+        "igv://load?file=/a.bam,/b%20c.bam&name=a,b&locus=chrA:80-169&merge=true",
+        Some(vec!["--name", "a,b", "--locus", "chrA:80-169", "/a.bam", "/b c.bam"])
+    )]
     #[case("igv://load?file=a.bam&format=bam&locus=TP53", None)]
     #[case("igv://load?sessionURL=s.xml&locus=TP53", None)]
     #[case("igv://execute?command=sort%20base", None)]
