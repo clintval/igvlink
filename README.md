@@ -13,7 +13,7 @@ Links work anywhere your operating system opens links: a browser, an HTML report
 
 ## Install
 
-```console
+```bash
 pixi exec -c conda-forge -c bioconda igvlink
 brew install clintval/tap/igvlink
 cargo install igvlink
@@ -23,7 +23,7 @@ Each [release](https://github.com/clintval/igvlink/releases) has standalone bina
 
 Then register igvlink as the handler of `igv://` links, once per user:
 
-```console
+```bash
 igvlink register
 ```
 
@@ -52,7 +52,7 @@ An `igv://` link maps one to one onto IGV's [batch port API](https://igv.org/doc
 Build links from the command line, with local paths made absolute:
 
 ```console
-$ igvlink link sample.bam --genome hg38 --locus TP53
+❯ igvlink link sample.bam --genome hg38 --locus TP53
 igv://load?file=%2Fdata%2Fsample.bam&genome=hg38&locus=TP53
 ```
 
@@ -60,17 +60,10 @@ In Markdown, a link is written like any other: `[TP53 in IGV](igv://goto?locus=T
 
 Carry out a link without going through the operating system:
 
-```console
+```bash
 igvlink open 'igv://goto?locus=TP53'
 igvlink open --dry-run 'igv://goto?locus=TP53'   # print the port URL only
 ```
-
-## Safety
-
-Any web page can offer an `igv://` link, so igvlink only passes on requests that read data and change the view.
-Browsers also ask before they open a link with an external app.
-Links through `igv://execute` may only run batch commands that do not write files, change preferences or credentials, run external tools, or quit IGV.
-Requests go only to `127.0.0.1`, never through a proxy.
 
 ## Configuration
 
