@@ -14,7 +14,7 @@ Magically open `igv://` links in [IGV desktop](https://igv.org/doc/desktop/), st
 ## Install
 
 ```bash
-pixi exec -c conda-forge -c bioconda igvlink
+pixi global install -c conda-forge -c bioconda igvlink
 ```
 
 ```bash
