@@ -13,6 +13,8 @@ Magically open `igv://` links in [IGV](https://igv.org/doc/desktop/), starting I
 
 ## Install
 
+Install [IGV desktop](https://igv.org/doc/desktop/#DownloadPage/) 2.17 or newer, then igvlink:
+
 ```bash
 pixi global install -c conda-forge -c bioconda igvlink
 ```

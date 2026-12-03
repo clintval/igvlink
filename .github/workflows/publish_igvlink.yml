@@ -228,5 +228,6 @@ jobs:
           homebrew-tap: clintval/homebrew-igvlink
           base-branch: main
           create-pullrequest: false
+          commit-message: "chore(igvlink): update to {{version}}"
         env:
           COMMITTER_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
