@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Language](https://img.shields.io/badge/language-rust-dea588.svg)](https://www.rust-lang.org/)
 
-Magically open `igv://` links in [IGV desktop](https://igv.org/doc/desktop/), starting IGV when it is not running.
+Magically open `igv://` links in [IGV](https://igv.org/doc/desktop/), starting IGV when it is not running.
 
 ## Install
 

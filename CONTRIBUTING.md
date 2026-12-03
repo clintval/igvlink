@@ -39,7 +39,7 @@ pixi run lint
 2. Push a tag of the bare version, such as `0.1.0`.
    The publish workflow tests the tag, creates the GitHub release, and attaches binaries.
 3. Publish the crate with `cargo publish`.
-4. Update the `url` and `sha256` of `igvlink.rb` in [clintval/homebrew-igvlink](https://github.com/clintval/homebrew-igvlink).
+4. The publish workflow updates `igvlink.rb` in [clintval/homebrew-igvlink](https://github.com/clintval/homebrew-igvlink) with the new tag and checksum.
 5. Update the version and `sha256` in [bioconda-recipes](https://github.com/bioconda/bioconda-recipes); its bot does this after the first release.
    The first release is submitted from `packaging/bioconda/meta.yaml`.
 
