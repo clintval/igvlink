@@ -76,7 +76,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - run: cargo install cargo-tarpaulin --locked
-      - run: RUST_TEST_THREADS=1 cargo tarpaulin --engine llvm --all --all-features --timeout 600 --out Lcov
+      - run: RUST_TEST_THREADS=1 cargo tarpaulin --engine llvm --all --all-features --timeout 600 --out Lcov --fail-under 90
       - name: Upload coverage to Coveralls
         uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329 # v2.3.8
         with:

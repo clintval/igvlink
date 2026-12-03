@@ -150,10 +150,8 @@ pub fn launch_command() -> Result<Command> {
     {
         return Ok(shell(&command));
     }
-    if cfg!(target_os = "macos")
-        && let Some(app) =
-            newest_app(&[PathBuf::from("/Applications"), home().join("Applications")])
-    {
+    #[cfg(target_os = "macos")]
+    if let Some(app) = newest_app(&[PathBuf::from("/Applications"), home().join("Applications")]) {
         let mut command = Command::new("open");
         let _ = command.arg("-a").arg(app);
         return Ok(command);
@@ -168,18 +166,17 @@ pub fn launch_command() -> Result<Command> {
 
 /// Return a command that runs `line` through the platform's shell.
 fn shell(line: &str) -> Command {
-    if cfg!(windows) {
-        let mut command = Command::new("cmd");
-        let _ = command.arg("/C").arg(line);
-        command
-    } else {
-        let mut command = Command::new("/bin/sh");
-        let _ = command.arg("-c").arg(format!("exec {line}"));
-        command
-    }
+    #[cfg(windows)]
+    let (program, args) = ("cmd", ["/C".to_string(), line.to_string()]);
+    #[cfg(not(windows))]
+    let (program, args) = ("/bin/sh", ["-c".to_string(), format!("exec {line}")]);
+    let mut command = Command::new(program);
+    let _ = command.args(args);
+    command
 }
 
 /// Return the most recently modified `IGV*.app` bundle in the folders.
+#[cfg(target_os = "macos")]
 fn newest_app(folders: &[PathBuf]) -> Option<PathBuf> {
     folders
         .iter()
@@ -199,14 +196,13 @@ fn newest_app(folders: &[PathBuf]) -> Option<PathBuf> {
 
 /// Return the first executable called `name` on the `PATH`.
 pub fn which(name: &str) -> Option<PathBuf> {
-    let names: Vec<String> = if cfg!(windows) {
-        ["exe", "bat", "cmd"]
-            .iter()
-            .map(|ext| format!("{name}.{ext}"))
-            .collect()
-    } else {
-        vec![name.to_string()]
-    };
+    #[cfg(windows)]
+    let names: Vec<String> = ["exe", "bat", "cmd"]
+        .iter()
+        .map(|ext| format!("{name}.{ext}"))
+        .collect();
+    #[cfg(not(windows))]
+    let names = [name.to_string()];
     env::split_paths(&env::var_os("PATH")?)
         .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
         .find(|path| is_executable(path))
@@ -347,6 +343,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn finds_the_newest_app() {
         let dir = tempfile::tempdir().unwrap();

@@ -9,24 +9,26 @@ use crate::igv::{home, which};
 use crate::link::SCHEME;
 
 /// The macOS bundle identifier of the handler app.
+#[cfg(target_os = "macos")]
 pub const BUNDLE_ID: &str = "io.github.clintval.igvlink";
 
 /// The name of the Linux desktop entry for the handler.
 pub const DESKTOP_FILE: &str = "igvlink.desktop";
 
+#[cfg(target_os = "macos")]
 const LSREGISTER: &str = "/System/Library/Frameworks/CoreServices.framework/Frameworks/\
                           LaunchServices.framework/Support/lsregister";
 
 /// Return the folder that holds the handler script and its log.
+#[cfg(target_os = "macos")]
 pub fn data_dir() -> PathBuf {
-    if cfg!(target_os = "macos") {
-        home().join("Library/Application Support/igvlink")
-    } else {
-        env::var_os("XDG_DATA_HOME")
-            .filter(|dir| !dir.is_empty())
-            .map_or_else(|| home().join(".local/share"), PathBuf::from)
-            .join("igvlink")
-    }
+    home().join("Library/Application Support/igvlink")
+}
+
+/// Return the folder that holds the handler script and its log.
+#[cfg(not(target_os = "macos"))]
+pub fn data_dir() -> PathBuf {
+    xdg_dir("XDG_DATA_HOME", ".local/share").join("igvlink")
 }
 
 /// Return the path of this igvlink that is most likely to survive upgrades.
@@ -84,6 +86,7 @@ fn run(command: &mut Command) -> Result<()> {
 }
 
 /// The `AppleScript` of the macOS handler app, which passes each link to the handler script.
+#[cfg(target_os = "macos")]
 fn applescript(handler: &Path) -> String {
     let escaped = handler
         .display()
@@ -107,6 +110,7 @@ fn applescript(handler: &Path) -> String {
 ///
 /// When `activate` is set, the app is registered with Launch Services and made the default
 /// handler of the scheme.
+#[cfg(target_os = "macos")]
 pub fn register_macos(
     apps: &Path,
     folder: &Path,
@@ -150,6 +154,7 @@ pub fn register_macos(
 }
 
 /// Remove the macOS handler app and its script.
+#[cfg(target_os = "macos")]
 pub fn unregister_macos(apps: &Path, folder: &Path) -> Result<()> {
     let app = apps.join("igvlink.app");
     if app.exists() {
@@ -236,6 +241,7 @@ pub fn unregister_linux(applications: &Path, folder: &Path, mimeapps: &Path) -> 
 }
 
 /// Register the handler for the current user in the Windows registry, and return its command.
+#[cfg(windows)]
 pub fn register_windows(igvlink: &Path) -> Result<String> {
     let root = format!(r"HKCU\Software\Classes\{SCHEME}");
     let command = format!(r#""{}" open --notify "%1""#, igvlink.display());
@@ -247,6 +253,7 @@ pub fn register_windows(igvlink: &Path) -> Result<String> {
 }
 
 /// Remove the handler from the Windows registry.
+#[cfg(windows)]
 pub fn unregister_windows() -> Result<()> {
     let _ = Command::new("reg")
         .args(["delete", &format!(r"HKCU\Software\Classes\{SCHEME}"), "/f"])
@@ -254,6 +261,8 @@ pub fn unregister_windows() -> Result<()> {
     Ok(())
 }
 
+/// Return the folder an XDG base directory variable sets, or `fallback` under the home folder.
+#[cfg(not(target_os = "macos"))]
 fn xdg_dir(variable: &str, fallback: &str) -> PathBuf {
     env::var_os(variable)
         .filter(|dir| !dir.is_empty())
@@ -263,13 +272,14 @@ fn xdg_dir(variable: &str, fallback: &str) -> PathBuf {
 /// Register igvlink as the handler of `igv://` links for the current user, and say where.
 pub fn register() -> Result<String> {
     let igvlink = igvlink_path()?;
-    let registered = if cfg!(target_os = "macos") {
-        register_macos(&home().join("Applications"), &data_dir(), &igvlink, true)?
-            .display()
-            .to_string()
-    } else if cfg!(windows) {
-        register_windows(&igvlink)?
-    } else {
+    #[cfg(target_os = "macos")]
+    let registered = register_macos(&home().join("Applications"), &data_dir(), &igvlink, true)?
+        .display()
+        .to_string();
+    #[cfg(windows)]
+    let registered = register_windows(&igvlink)?;
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let registered = {
         let applications = xdg_dir("XDG_DATA_HOME", ".local/share").join("applications");
         register_linux(&applications, &data_dir(), &igvlink, true)?
             .display()
@@ -282,11 +292,12 @@ pub fn register() -> Result<String> {
 
 /// Remove igvlink as the handler of `igv://` links for the current user.
 pub fn unregister() -> Result<String> {
-    if cfg!(target_os = "macos") {
-        unregister_macos(&home().join("Applications"), &data_dir())?;
-    } else if cfg!(windows) {
-        unregister_windows()?;
-    } else {
+    #[cfg(target_os = "macos")]
+    unregister_macos(&home().join("Applications"), &data_dir())?;
+    #[cfg(windows)]
+    unregister_windows()?;
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
         let applications = xdg_dir("XDG_DATA_HOME", ".local/share").join("applications");
         let mimeapps = xdg_dir("XDG_CONFIG_HOME", ".config").join("mimeapps.list");
         unregister_linux(&applications, &data_dir(), &mimeapps)?;

@@ -1,9 +1,11 @@
 //! Drive the igvlink binary against a stand-in for IGV's batch port.
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
+#[cfg(unix)]
 use std::path::Path;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 use assert_cmd::Command;

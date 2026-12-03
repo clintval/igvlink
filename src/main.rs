@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use clap::builder::styling::{AnsiColor, Effects, Style, Styles};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
-use igvlink::igv::{igv_port, open_link, which};
+use igvlink::igv::{igv_port, open_link};
 use igvlink::link::{LinkRequest, WEB_OPENER, make_link, to_port_paths};
 use igvlink::register::{register, unregister};
 
@@ -250,28 +250,24 @@ fn hyperlink(link: &str) -> String {
     format!("\x1b]8;;{link}\x1b\\{link}\x1b]8;;\x1b\\")
 }
 
-/// Show a desktop notification, if the platform offers a way to.
+/// Show a desktop notification.
+#[cfg(target_os = "macos")]
 fn show_notification(message: &str) {
-    let mut command = if cfg!(target_os = "macos") {
-        let mut command = Command::new("osascript");
-        let _ = command.args([
-            "-e",
-            "on run argv",
-            "-e",
-            "display notification (item 1 of argv) with title \"igvlink\"",
-            "-e",
-            "end run",
-            message,
-        ]);
-        command
-    } else if which("notify-send").is_some() {
-        let mut command = Command::new("notify-send");
-        let _ = command.args(["igvlink", message]);
-        command
-    } else {
-        return;
-    };
-    let _ = command.output();
+    let script =
+        "on run argv\ndisplay notification (item 1 of argv) with title \"igvlink\"\nend run";
+    let _ = Command::new("osascript")
+        .args(["-e", script, message])
+        .output();
+}
+
+/// Show a desktop notification, if `notify-send` is installed.
+#[cfg(not(target_os = "macos"))]
+fn show_notification(message: &str) {
+    if igvlink::igv::which("notify-send").is_some() {
+        let _ = Command::new("notify-send")
+            .args(["igvlink", message])
+            .output();
+    }
 }
 
 #[cfg(test)]
