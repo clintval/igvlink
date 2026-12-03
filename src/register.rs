@@ -70,14 +70,15 @@ pub fn write_handler(folder: &Path, igvlink: &Path) -> Result<PathBuf> {
     Ok(handler)
 }
 
-/// Run a command and fail with its name if it does not succeed.
+/// Run a command quietly, and fail with its name and standard error if it does not succeed.
 fn run(command: &mut Command) -> Result<()> {
     let program = command.get_program().to_string_lossy().into_owned();
-    let status = command
-        .status()
+    let output = command
+        .output()
         .with_context(|| format!("Cannot run {program}"))?;
-    if !status.success() {
-        bail!("{program} failed with {status}");
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        bail!("{program} failed with {}: {}", output.status, stderr.trim());
     }
     Ok(())
 }

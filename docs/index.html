@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'">
+  <meta name="referrer" content="no-referrer">
+  <title>igvlink</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="open.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>igvlink</h1>
+    <p class="tagline">Every locus, one click away.</p>
+
+    <section id="opening" hidden>
+      <p>Opening this link in IGV desktop:</p>
+      <p><a id="link" class="link"></a></p>
+      <p class="hint">If nothing happens, click the link above.
+        It needs <a href="https://github.com/clintval/igvlink">igvlink</a> installed and registered with <code>igvlink register</code>.</p>
+    </section>
+
+    <section id="invalid" hidden>
+      <p>This page only opens <code>igv://</code> links, and this one is not:</p>
+      <p><code id="given"></code></p>
+    </section>
+
+    <section id="about">
+      <p>This page passes links on to <a href="https://igv.org/doc/desktop/">IGV desktop</a> through
+        <a href="https://github.com/clintval/igvlink">igvlink</a>, for places that only allow web links, such as GitHub, Slack, and email.</p>
+      <p>Put an <code>igv://</code> link after the <code>#</code>, for example:</p>
+      <p><a class="link" href="#igv://goto?locus=TP53">https://clintval.github.io/igvlink/#igv://goto?locus=TP53</a></p>
+    </section>
+  </main>
+</body>
+</html>

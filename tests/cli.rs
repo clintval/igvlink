@@ -193,6 +193,11 @@ fn builds_links() {
         .failure()
         .stderr(predicate::str::contains("at least one"));
     let _ = igvlink(60151)
+        .args(["link", "--web", "--locus", "TP53"])
+        .assert()
+        .success()
+        .stdout("https://clintval.github.io/igvlink/#igv://goto?locus=TP53\n");
+    let _ = igvlink(60151)
         .args(["link", "register"])
         .assert()
         .success()

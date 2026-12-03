@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use clap::builder::styling::{AnsiColor, Effects, Styles};
 use clap::{Parser, Subcommand};
 use igvlink::igv::{igv_port, open_link, which};
-use igvlink::link::{LinkRequest, make_link, to_port_path};
+use igvlink::link::{LinkRequest, WEB_OPENER, make_link, to_port_path};
 use igvlink::register::{register, unregister};
 
 /// Cargo's color style.
@@ -31,6 +31,7 @@ const STYLES: Styles = Styles::styled()
 ///   igvlink register
 ///   igvlink open 'igv://goto?locus=TP53'
 ///   igvlink link sample.bam --genome hg38 --locus TP53
+///   igvlink link --web --locus TP53
 #[expect(
     clippy::doc_markdown,
     reason = "the doc comment is help text with literal links"
@@ -86,6 +87,9 @@ enum Commands {
         /// Add to the current session (true), replace it (false), or ask.
         #[arg(long, value_parser = ["true", "false", "ask"])]
         merge: Option<String>,
+        /// Print a web link that opens the igv:// link, for GitHub, Slack, and email.
+        #[arg(long)]
+        web: bool,
     },
     /// Make igvlink the handler of igv:// links for the current user.
     Register,
@@ -115,6 +119,7 @@ fn main() -> ExitCode {
             index,
             name,
             merge,
+            web,
         } => {
             for missing in files.iter().filter(|file| is_missing_local_path(file)) {
                 eprintln!("igvlink: warning: {missing} is not a URL or an existing local file");
@@ -126,6 +131,13 @@ fn main() -> ExitCode {
                 genome,
                 name,
                 merge,
+            });
+            let link = link.map(|link| {
+                if web {
+                    format!("{WEB_OPENER}{link}")
+                } else {
+                    link
+                }
             });
             let terminal = std::io::stdout().is_terminal();
             report(link.map(|link| if terminal { hyperlink(&link) } else { link }))

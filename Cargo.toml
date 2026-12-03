@@ -10,7 +10,7 @@ repository = "https://github.com/clintval/igvlink"
 description = "Open igv:// links in IGV desktop, starting IGV when it is not running."
 categories = ["command-line-utilities", "science"]
 keywords = ["bioinformatics", "IGV", "genomics", "url-scheme", "deep-link"]
-exclude = [".github/", "packaging/", "pixi.lock", "pixi.toml"]
+exclude = [".github/", "docs/", "packaging/", "pixi.lock", "pixi.toml"]
 
 [profile.release]
 codegen-units = 1

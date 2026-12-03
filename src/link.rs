@@ -7,6 +7,9 @@ use anyhow::{Result, bail};
 /// The URL scheme this crate handles.
 pub const SCHEME: &str = "igv";
 
+/// A web page that opens the `igv://` link after its `#`, for places that only allow web links.
+pub const WEB_OPENER: &str = "https://clintval.github.io/igvlink/#";
+
 /// The HTTP endpoints of IGV's batch port that a link may reach.
 pub const ENDPOINTS: [&str; 4] = ["", "load", "goto", "execute"];
 
