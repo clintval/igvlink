@@ -4,9 +4,6 @@
 
 Open `igv://` links in [IGV desktop](https://igv.org/doc/desktop/), starting IGV when it is not running.
 
-- [Go to TP53](https://clintval.github.io/igvlink/#igv://goto?locus=TP53)
-- [Load the NA12878 exome (hg38) at TP53](https://clintval.github.io/igvlink/#igv://load?file=https%3A%2F%2Fs3.amazonaws.com%2Fjbrowse.org%2Fgenomes%2FGRCh38%2Falignments%2FNA12878%2FNA12878.alt_bwamem_GRCh38DH.20150826.CEU.exome.cram&genome=hg38&locus=chr17:7661779-7687538)
-
 ## Install
 
 ```bash
@@ -33,6 +30,11 @@ The handler remembers the `PATH` of the shell you register from, so it can find 
 | Windows  | Adds `HKEY_CURRENT_USER\Software\Classes\igv` to the registry (experimental).                                      |
 
 Remove it with `igvlink unregister`.
+
+Then try it out:
+
+- [Go to TP53](https://clintval.github.io/igvlink/#igv://goto?locus=TP53)
+- [Load the NA12878 exome (hg38) at TP53](https://clintval.github.io/igvlink/#igv://load?file=https%3A%2F%2Fs3.amazonaws.com%2Fjbrowse.org%2Fgenomes%2FGRCh38%2Falignments%2FNA12878%2FNA12878.alt_bwamem_GRCh38DH.20150826.CEU.exome.cram&genome=hg38&locus=chr17:7661779-7687538)
 
 ## Links
 
