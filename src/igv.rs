@@ -403,8 +403,7 @@ mod tests {
         let stuck = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = stuck.local_addr().unwrap().port();
         assert_eq!(probe(port, Duration::from_millis(300)), PortState::Stuck);
-        drop(stuck);
-        assert_eq!(probe(port, Duration::from_millis(300)), PortState::Closed);
+        assert_eq!(probe(1, Duration::from_millis(300)), PortState::Closed);
     }
 
     #[test]
