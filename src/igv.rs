@@ -8,7 +8,7 @@ use std::{env, fs, thread};
 
 use anyhow::{Context, Result, bail};
 
-use crate::link::to_port_paths;
+use crate::link::{to_launch_args, to_port_paths};
 
 /// The port IGV listens on unless its preferences say otherwise.
 pub const DEFAULT_PORT: u16 = 60151;
@@ -139,39 +139,56 @@ pub fn is_running(port: u16) -> bool {
     probe(port, Duration::from_secs(3)) == PortState::Answering
 }
 
-/// Return the command that starts IGV.
+/// Return the command that starts IGV with `args`.
 ///
 /// The `IGVLINK_IGV` environment variable wins, run through the shell, then the most recently
 /// installed `IGV*.app` on macOS, then `igv` on the `PATH`.
-pub fn launch_command() -> Result<Command> {
+pub fn launch_command(args: &[String]) -> Result<Command> {
     if let Some(command) = env::var("IGVLINK_IGV")
         .ok()
         .filter(|c| !c.trim().is_empty())
     {
-        return Ok(shell(&command));
+        return Ok(shell(&command, args));
     }
     #[cfg(target_os = "macos")]
     if let Some(app) = newest_app(&[PathBuf::from("/Applications"), home().join("Applications")]) {
         let mut command = Command::new("open");
         let _ = command.arg("-a").arg(app);
+        if !args.is_empty() {
+            let _ = command.arg("--args").args(args);
+        }
         return Ok(command);
     }
     match which("igv") {
-        Some(igv) => Ok(Command::new(igv)),
+        Some(igv) => {
+            let mut command = Command::new(igv);
+            let _ = command.args(args);
+            Ok(command)
+        }
         None => {
             bail!("Cannot find IGV: install it, or set IGVLINK_IGV to the command that starts it")
         }
     }
 }
 
-/// Return a command that runs `line` through the platform's shell.
-fn shell(line: &str) -> Command {
+/// Return a command that runs `line` through the platform's shell, followed by `args`.
+fn shell(line: &str, args: &[String]) -> Command {
     #[cfg(windows)]
-    let (program, args) = ("cmd", ["/C".to_string(), line.to_string()]);
+    let command = {
+        let mut command = Command::new("cmd");
+        let quoted: Vec<String> = args.iter().map(|a| format!("\"{a}\"")).collect();
+        let _ = command.args(["/C", &format!("{line} {}", quoted.join(" "))]);
+        command
+    };
     #[cfg(not(windows))]
-    let (program, args) = ("/bin/sh", ["-c".to_string(), format!("exec {line}")]);
-    let mut command = Command::new(program);
-    let _ = command.args(args);
+    let command = {
+        let mut command = Command::new("/bin/sh");
+        // The arguments reach the line as "$@", so the shell never parses them.
+        let _ = command
+            .args(["-c", &format!("exec {line} \"$@\""), "igvlink"])
+            .args(args);
+        command
+    };
     command
 }
 
@@ -219,9 +236,9 @@ fn is_executable(path: &Path) -> bool {
     path.is_file()
 }
 
-/// Start IGV in the background, detached from this process.
-pub fn launch() -> Result<()> {
-    let mut command = launch_command()?;
+/// Start IGV with `args` in the background, detached from this process.
+pub fn launch(args: &[String]) -> Result<()> {
+    let mut command = launch_command(args)?;
     let _ = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -264,7 +281,14 @@ pub fn open_link(link: &str, start: bool, timeout: Duration) -> Result<String> {
         ),
         PortState::Closed if !start => bail!("IGV is not running on port {port}"),
         PortState::Closed => {
-            launch()?;
+            // IGV undoes a link sent while its startup genome loads, so pass it at launch instead.
+            if let Some(args) = to_launch_args(link) {
+                launch(&args)?;
+                wait_until_running(port, timeout)?;
+                bring_to_front(port);
+                return Ok(String::new());
+            }
+            launch(&[])?;
             wait_until_running(port, timeout)?;
             wait_for_genome(port, timeout.min(Duration::from_secs(30)));
         }
@@ -327,6 +351,21 @@ fn send(port: u16, path: &str, link: &str, timeout: Duration) -> Result<String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn passes_launch_args_through_the_shell_untouched() {
+        let args = vec![
+            "--locus".to_string(),
+            "chr1:1-9 TP53".to_string(),
+            "a'b $HOME.bam".to_string(),
+        ];
+        let output = shell("printf '%s|'", &args).output().unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "--locus|chr1:1-9 TP53|a'b $HOME.bam|"
+        );
+    }
 
     #[test]
     fn reads_the_port_from_prefs() {

@@ -146,6 +146,62 @@ pub fn to_port_paths(link: &str) -> Result<Vec<String>> {
     Ok(paths)
 }
 
+/// Translate a `goto` or `load` link into arguments for starting IGV, or `None` when IGV's command
+/// line cannot carry it.
+///
+/// IGV opens its port before its startup genome finishes loading, and the end of that load moves
+/// the view to the genome's home chromosome. A link sent to the port during that window is undone,
+/// whereas IGV applies a locus given at startup as its last step. A merge choice does not apply to
+/// a fresh session, so it is dropped.
+///
+/// ```
+/// use igvlink::link::to_launch_args;
+///
+/// let args = to_launch_args("igv://load?file=a.bam&genome=hg38&locus=TP53&merge=true").unwrap();
+/// assert_eq!(args, ["--genome", "hg38", "--locus", "TP53", "a.bam"]);
+/// ```
+pub fn to_launch_args(link: &str) -> Option<Vec<String>> {
+    let rest = strip_scheme(link.trim())?;
+    let rest = rest.split_once('#').map_or(rest, |(before, _)| before);
+    let (endpoint, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let endpoint = endpoint.trim_matches('/').to_ascii_lowercase();
+    if endpoint != "goto" && endpoint != "load" {
+        return None;
+    }
+    let mut values: Vec<(String, String)> = Vec::new();
+    for pair in query.split('&').filter(|pair| !pair.is_empty()) {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        let key = decode(key);
+        let flag = match (endpoint.as_str(), key.as_str()) {
+            (_, "locus") => "--locus",
+            ("load", "genome") => "--genome",
+            ("load", "file") => "",
+            ("load", "index") => "--indexFile",
+            ("load", "name") => "--name",
+            ("load", "merge") => continue,
+            _ => return None,
+        };
+        let value = decode(value);
+        if value.is_empty() || values.iter().any(|(f, _)| f == flag) {
+            return None;
+        }
+        values.push((flag.to_string(), value));
+    }
+    if values.iter().all(|(flag, _)| flag != "--locus") {
+        return None;
+    }
+    let order = ["--genome", "--indexFile", "--name", "--locus", ""];
+    values.sort_by_key(|(flag, _)| order.iter().position(|f| f == flag));
+    let mut args = Vec::new();
+    for (flag, value) in values {
+        if !flag.is_empty() {
+            args.push(flag);
+        }
+        args.push(value);
+    }
+    Some(args)
+}
+
 /// Return what follows `igv:` in a link, ignoring the case of the scheme.
 fn strip_scheme(link: &str) -> Option<&str> {
     let (scheme, rest) = link.split_once(':')?;
@@ -322,6 +378,24 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+
+    #[rstest]
+    #[case("igv://goto?locus=TP53", Some(vec!["--locus", "TP53"]))]
+    #[case("igv://goto?locus=chr1%3A1-100%20chr2%3A5-9", Some(vec!["--locus", "chr1:1-100 chr2:5-9"]))]
+    #[case(
+        "igv://load?file=%2Fdata%2Fa%20b.bam&index=%2Fdata%2Fa.bai&name=A&genome=hg38&locus=chr7:1-9&merge=true",
+        Some(vec!["--genome", "hg38", "--indexFile", "/data/a.bai", "--name", "A", "--locus", "chr7:1-9", "/data/a b.bam"])
+    )]
+    #[case("igv://load?genome=hg38&locus=TP53", Some(vec!["--genome", "hg38", "--locus", "TP53"]))]
+    #[case("igv://load?genome=hg38", None)]
+    #[case("igv://load?file=a.bam&format=bam&locus=TP53", None)]
+    #[case("igv://load?sessionURL=s.xml&locus=TP53", None)]
+    #[case("igv://execute?command=sort%20base", None)]
+    #[case("igv://goto?locus=TP53&locus=EGFR", None)]
+    fn translates_links_into_launch_args(#[case] link: &str, #[case] expected: Option<Vec<&str>>) {
+        let expected = expected.map(|args| args.into_iter().map(String::from).collect::<Vec<_>>());
+        assert_eq!(to_launch_args(link), expected);
+    }
 
     #[rstest]
     #[case("igv://goto?locus=chr1:1-100", "/goto?locus=chr1:1-100")]
