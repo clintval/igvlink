@@ -18,7 +18,7 @@ Magically open `igv://` links in [IGV desktop](https://igv.org/doc/desktop/), st
 ```
 
 ```console
-❯ brew install clintval/tap/igvlink
+❯ brew install clintval/igvlink/igvlink
 ```
 
 ```console
