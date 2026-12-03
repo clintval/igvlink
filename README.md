@@ -4,10 +4,8 @@
 
 Open `igv://` links in [IGV desktop](https://igv.org/doc/desktop/), starting IGV when it is not running.
 
-```text
-igv://goto?locus=TP53
-igv://load?file=https://example.com/sample.bam&genome=hg38&locus=chr17:7661779-7687538
-```
+- [igv://goto?locus=TP53](igv://goto?locus=TP53)
+- [igv://load?file=NA12878.exome.cram&genome=hg38&locus=chr17:7661779-7687538](igv://load?file=https%3A%2F%2Fs3.amazonaws.com%2Fjbrowse.org%2Fgenomes%2FGRCh38%2Falignments%2FNA12878%2FNA12878.alt_bwamem_GRCh38DH.20150826.CEU.exome.cram&genome=hg38&locus=chr17:7661779-7687538)
 
 IGV desktop already accepts commands at `http://localhost:60151`, but only while it is running with its port enabled.
 An `igv://` link works whether or not IGV is open: igvlink starts IGV, waits for its port, and then passes the request on.
@@ -16,13 +14,12 @@ Links work anywhere your operating system opens links: a browser, an HTML report
 ## Install
 
 ```console
-brew install clintval/tap/igvlink   # Homebrew on macOS or Linux
-mamba install -c bioconda igvlink   # conda, mamba, or pixi
-cargo install igvlink               # anywhere with a Rust toolchain
+pixi exec -c conda-forge -c bioconda igvlink
+brew install clintval/tap/igvlink
+cargo install igvlink
 ```
 
-Prebuilt binaries for macOS, Linux, and Windows are attached to each [release](https://github.com/clintval/igvlink/releases).
-igvlink is a single binary with no runtime dependencies.
+Each [release](https://github.com/clintval/igvlink/releases) has standalone binaries for macOS, Linux, and Windows.
 
 Then register igvlink as the handler of `igv://` links, once per user:
 
