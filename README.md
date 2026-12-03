@@ -18,7 +18,7 @@ brew install clintval/tap/igvlink
 cargo install igvlink
 ```
 
-## Register
+## Register IGV Deep Links
 
 Make igvlink the handler of `igv://` links, once per user:
 
