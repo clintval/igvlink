@@ -46,7 +46,7 @@ Remove it with `igvlink unregister`.
 ## Try It
 
 - [Go to TP53 on hg38](https://clintval.github.io/igvlink/#igv://load?genome=hg38&locus=TP53)
-- [Load the NA12878 exome at TP53](https://clintval.github.io/igvlink/#igv://load?file=https%3A%2F%2Fs3.amazonaws.com%2Fjbrowse.org%2Fgenomes%2FGRCh38%2Falignments%2FNA12878%2FNA12878.alt_bwamem_GRCh38DH.20150826.CEU.exome.cram&genome=hg38&locus=chr17:7661779-7687538)
+- [Load the NA12878 exome at EGFR](https://clintval.github.io/igvlink/#igv://load?file=https%3A%2F%2Fs3.amazonaws.com%2Fjbrowse.org%2Fgenomes%2FGRCh38%2Falignments%2FNA12878%2FNA12878.alt_bwamem_GRCh38DH.20150826.CEU.exome.cram&genome=hg38&locus=EGFR)
 
 ## Links
 

@@ -354,11 +354,21 @@ mod tests {
         thread::spawn(move || {
             for (reply, stream) in replies.into_iter().zip(listener.incoming()) {
                 let mut stream = stream.unwrap();
+                let mut request = Vec::new();
                 let mut buffer = [0; 1024];
-                let _ = stream.read(&mut buffer).unwrap();
+                while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    let read = stream.read(&mut buffer).unwrap();
+                    if read == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&buffer[..read]);
+                }
                 if let Some(reply) = reply {
                     stream.write_all(reply.as_bytes()).unwrap();
                 }
+                // Closing with unread data resets the connection on Windows and drops the reply.
+                let _ = stream.shutdown(std::net::Shutdown::Write);
+                let _ = stream.read_to_end(&mut request);
             }
         });
         port
