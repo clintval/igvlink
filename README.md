@@ -2,7 +2,7 @@
 
 ---
 
-Magically, open `igv://` links in [IGV desktop](https://igv.org/doc/desktop/), starting IGV when it is not running.
+Magically open `igv://` links in [IGV desktop](https://igv.org/doc/desktop/), starting IGV when it is not running.
 
 ## Install
 

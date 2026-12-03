@@ -30,7 +30,7 @@ test:
 about:
   home: https://github.com/clintval/igvlink
   dev_url: https://github.com/clintval/igvlink
-  summary: Open igv:// links in IGV desktop, starting IGV when it is not running.
+  summary: Magically open igv:// links in IGV desktop, starting IGV when it is not running.
   license: MIT
   license_family: MIT
   license_file:

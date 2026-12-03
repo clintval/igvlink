@@ -1,4 +1,4 @@
-//! Open igv:// links in IGV desktop, starting IGV when it is not running.
+//! Magically open igv:// links in IGV desktop, starting IGV when it is not running.
 use std::io::IsTerminal;
 use std::path::Path;
 use std::process::{Command, ExitCode};
@@ -20,7 +20,7 @@ const STYLES: Styles = Styles::styled()
     .valid(AnsiColor::Cyan.on_default().effects(Effects::BOLD))
     .invalid(AnsiColor::Yellow.on_default().effects(Effects::BOLD));
 
-/// Open igv:// links in IGV desktop, starting IGV when it is not running.
+/// Magically open igv:// links in IGV desktop, starting IGV when it is not running.
 ///
 /// An igv:// link maps onto IGV's batch port, so `igv://goto?locus=TP53`
 /// becomes `http://127.0.0.1:60151/goto?locus=TP53`. Run `igvlink register`
