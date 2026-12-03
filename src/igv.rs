@@ -262,8 +262,38 @@ pub fn open_link(link: &str, start: bool, timeout: Duration) -> Result<String> {
     for path in paths {
         response = send(port, &path, link, timeout)?;
     }
+    bring_to_front(port);
     Ok(response)
 }
+
+/// Make the app listening on `port` the active app, since macOS keeps IGV behind the browser.
+#[cfg(target_os = "macos")]
+fn bring_to_front(port: u16) {
+    let Ok(output) = Command::new("/usr/sbin/lsof")
+        .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-t"])
+        .output()
+    else {
+        return;
+    };
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let Some(pid) = stdout
+        .lines()
+        .find_map(|line| line.trim().parse::<u32>().ok())
+    else {
+        return;
+    };
+    let script = format!(
+        "ObjC.import('AppKit'); \
+         $.NSRunningApplication.runningApplicationWithProcessIdentifier({pid}) \
+         .activateWithOptions($.NSApplicationActivateAllWindows);"
+    );
+    let _ = Command::new("osascript")
+        .args(["-l", "JavaScript", "-e", &script])
+        .output();
+}
+
+#[cfg(not(target_os = "macos"))]
+fn bring_to_front(_port: u16) {}
 
 /// Send one request of a link to IGV, and fail with an explanation if IGV does not carry it out.
 fn send(port: u16, path: &str, link: &str, timeout: Duration) -> Result<String> {
