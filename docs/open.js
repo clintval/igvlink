@@ -35,7 +35,18 @@ function openLink() {
   link.href = given;
   link.textContent = given;
   show("opening");
+  window.addEventListener("blur", () => {
+    window.addEventListener("focus", leave, { once: true });
+  }, { once: true });
   window.location.replace(given);
+}
+
+// When the browser regains focus after IGV opened, close this tab if allowed, or else go back.
+function leave() {
+  window.close();
+  if (!window.closed && window.history.length > 1) {
+    window.history.back();
+  }
 }
 
 window.addEventListener("hashchange", openLink);

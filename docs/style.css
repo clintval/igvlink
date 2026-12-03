@@ -46,4 +46,11 @@ code {
 
 .hint {
   color: #4f6b64;
+  margin: 0.4rem 0;
+}
+
+.repo {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 1.1rem;
+  margin-top: -0.5rem;
 }
