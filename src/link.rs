@@ -1,0 +1,371 @@
+//! Translate `igv://` links into requests on IGV desktop's batch port, and build new links.
+use std::fmt::Write;
+use std::path::Path;
+
+use anyhow::{Result, bail};
+
+/// The URL scheme this crate handles.
+pub const SCHEME: &str = "igv";
+
+/// The HTTP endpoints of IGV's batch port that a link may reach.
+pub const ENDPOINTS: [&str; 4] = ["", "load", "goto", "execute"];
+
+/// IGV batch commands a link may run: none of them write files, change preferences or
+/// credentials, run external tools, or quit IGV.
+pub const SAFE_BATCH_COMMANDS: [&str; 43] = [
+    "addframes",
+    "clear",
+    "collapse",
+    "colorby",
+    "echo",
+    "expand",
+    "fittracks",
+    "genome",
+    "goto",
+    "gototrack",
+    "group",
+    "load",
+    "loadfile",
+    "maxpanelheight",
+    "new",
+    "overlay",
+    "region",
+    "remove",
+    "renametrack",
+    "reset",
+    "samplingreadcount",
+    "samplingwindowsize",
+    "scrolltotop",
+    "separate",
+    "setaltcolor",
+    "setcolor",
+    "setdatarange",
+    "setlogscale",
+    "setrowheight",
+    "setsequenceshowtranslation",
+    "setsequencestrand",
+    "settrackheight",
+    "showattributes",
+    "showdatarange",
+    "sort",
+    "sortbyattribute",
+    "squish",
+    "tofront",
+    "tweakdivider",
+    "version",
+    "viewaspairs",
+    "zoomin",
+    "zoomout",
+];
+
+/// Characters left as they are in the query of a port URL; everything else is percent-encoded.
+const QUERY_SAFE: &[u8] = b"%=&+:/,;@!$'()*?~-._";
+
+/// Translate an `igv://` link into the equivalent URL path and query on IGV's batch port.
+///
+/// ```
+/// use igvlink::link::to_port_path;
+///
+/// let path = to_port_path("igv://goto?locus=chr1:100-200").unwrap();
+/// assert_eq!(path, "/goto?locus=chr1:100-200");
+/// ```
+pub fn to_port_path(link: &str) -> Result<String> {
+    let link = link.trim();
+    let Some(rest) = strip_scheme(link) else {
+        bail!("Not an {SCHEME}:// link: {link}");
+    };
+    let rest = rest.split_once('#').map_or(rest, |(before, _)| before);
+    let (endpoint, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let endpoint = endpoint.trim_matches('/').to_ascii_lowercase();
+    if !ENDPOINTS.contains(&endpoint.as_str()) {
+        let known: Vec<String> = ENDPOINTS
+            .iter()
+            .filter(|name| !name.is_empty())
+            .map(|name| format!("{SCHEME}://{name}"))
+            .collect();
+        bail!(
+            "Unknown IGV endpoint {endpoint:?}; expected one of {}",
+            known.join(", ")
+        );
+    }
+    let query = encode(query, QUERY_SAFE, false);
+    if endpoint == "execute" {
+        check_batch_commands(&query)?;
+    }
+    Ok(if query.is_empty() {
+        format!("/{endpoint}")
+    } else {
+        format!("/{endpoint}?{query}")
+    })
+}
+
+/// Return what follows `igv:` in a link, ignoring the case of the scheme.
+fn strip_scheme(link: &str) -> Option<&str> {
+    let (scheme, rest) = link.split_once(':')?;
+    scheme.eq_ignore_ascii_case(SCHEME).then_some(rest)
+}
+
+/// Fail unless every `command` parameter of the query is a safe batch command.
+fn check_batch_commands(query: &str) -> Result<()> {
+    let commands: Vec<String> = query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .filter(|(key, _)| decode(key) == "command")
+        .map(|(_, value)| decode_fully(value))
+        .collect();
+    if commands.is_empty() {
+        bail!("A {SCHEME}://execute link needs a command parameter");
+    }
+    for command in commands {
+        if command.contains(['\r', '\n', '\0']) {
+            bail!("A batch command may not contain line breaks");
+        }
+        let name = command
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !SAFE_BATCH_COMMANDS.contains(&name.as_str()) {
+            bail!("Refusing to run the IGV batch command {name:?} from a link");
+        }
+    }
+    Ok(())
+}
+
+/// Percent-decode a query value until it stops changing, since IGV decodes some values twice.
+fn decode_fully(value: &str) -> String {
+    let mut value = value.to_string();
+    for _ in 0..8 {
+        let decoded = decode(&value);
+        if decoded == value {
+            break;
+        }
+        value = decoded;
+    }
+    value
+}
+
+/// Decode a form-encoded query value: `+` is a space and `%XX` is a byte.
+fn decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => out.push(b' '),
+            b'%' => match bytes.get(i + 1..i + 3).and_then(hex_pair) {
+                Some(byte) => {
+                    out.push(byte);
+                    i += 2;
+                }
+                None => out.push(b'%'),
+            },
+            byte => out.push(byte),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Parse two hexadecimal digits into the byte they spell.
+fn hex_pair(pair: &[u8]) -> Option<u8> {
+    let digit = |byte: u8| char::from(byte).to_digit(16);
+    u8::try_from(digit(pair[0])? * 16 + digit(pair[1])?).ok()
+}
+
+/// Percent-encode every byte that is not alphanumeric or in `safe`, writing spaces as `+` when
+/// `plus` is set.
+fn encode(value: &str, safe: &[u8], plus: bool) -> String {
+    let mut out = String::with_capacity(value.len());
+    for &byte in value.as_bytes() {
+        if byte.is_ascii_alphanumeric() || safe.contains(&byte) {
+            out.push(char::from(byte));
+        } else if plus && byte == b' ' {
+            out.push('+');
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+/// Form-encode a query value the way browsers and Python's `urlencode` do.
+fn form_encode(value: &str) -> String {
+    encode(value, b"-._~", true)
+}
+
+/// What an `igv://` link built by [`make_link`] asks IGV to do.
+#[derive(Debug, Default, Clone)]
+pub struct LinkRequest {
+    /// Paths or URLs of the files to load.
+    pub files: Vec<String>,
+    /// Paths or URLs of index files, one per file.
+    pub index: Vec<String>,
+    /// A locus, gene, or space-separated list of loci to go to.
+    pub locus: Option<String>,
+    /// A genome ID (such as `hg38`) or the path or URL of a genome.
+    pub genome: Option<String>,
+    /// Track names, comma-separated.
+    pub name: Option<String>,
+    /// Whether to add to the current session (`true`), replace it (`false`), or `ask`.
+    pub merge: Option<String>,
+}
+
+/// Build an `igv://` link that loads files and genomes, or goes to a locus.
+///
+/// Local paths that exist are made absolute, since IGV resolves relative paths against its own
+/// working directory.
+///
+/// ```
+/// use igvlink::link::{LinkRequest, make_link};
+///
+/// let request = LinkRequest { locus: Some("TP53".into()), ..LinkRequest::default() };
+/// assert_eq!(make_link(&request).unwrap(), "igv://goto?locus=TP53");
+/// ```
+pub fn make_link(request: &LinkRequest) -> Result<String> {
+    if request.files.is_empty() && request.genome.is_none() {
+        let Some(locus) = &request.locus else {
+            bail!("A link needs at least one of a file, a genome, or a locus");
+        };
+        return Ok(format!("{SCHEME}://goto?locus={}", form_encode(locus)));
+    }
+    let joined = |items: &[String]| {
+        items
+            .iter()
+            .map(|item| absolute(item))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    let mut params: Vec<(&str, String)> = Vec::new();
+    if !request.files.is_empty() {
+        params.push(("file", joined(&request.files)));
+    }
+    if !request.index.is_empty() {
+        params.push(("index", joined(&request.index)));
+    }
+    if let Some(genome) = &request.genome {
+        params.push(("genome", absolute(genome)));
+    }
+    for (key, value) in [
+        ("name", &request.name),
+        ("merge", &request.merge),
+        ("locus", &request.locus),
+    ] {
+        if let Some(value) = value {
+            params.push((key, value.clone()));
+        }
+    }
+    let query: Vec<String> = params
+        .iter()
+        .map(|(key, value)| format!("{key}={}", form_encode(value)))
+        .collect();
+    Ok(format!("{SCHEME}://load?{}", query.join("&")))
+}
+
+/// Return a local path that exists as an absolute path, and anything else unchanged.
+fn absolute(path: &str) -> String {
+    if path.contains("://") || !Path::new(path).exists() {
+        return path.to_string();
+    }
+    std::path::absolute(path).map_or_else(|_| path.to_string(), |p| p.display().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::*;
+
+    #[rstest]
+    #[case("igv://goto?locus=chr1:1-100", "/goto?locus=chr1:1-100")]
+    #[case("igv:///goto?locus=TP53", "/goto?locus=TP53")]
+    #[case("IGV://Load?genome=hg38", "/load?genome=hg38")]
+    #[case("igv:goto?locus=TP53", "/goto?locus=TP53")]
+    #[case("igv://goto?locus=chr1%3A1-100", "/goto?locus=chr1%3A1-100")]
+    #[case("igv://goto?locus=TP53 EGFR", "/goto?locus=TP53%20EGFR")]
+    #[case("igv://goto?locus=TP53#top", "/goto?locus=TP53")]
+    #[case(
+        "igv://?hubURL=https://x.org/hub.txt",
+        "/?hubURL=https://x.org/hub.txt"
+    )]
+    #[case("igv://execute?command=sort+base", "/execute?command=sort+base")]
+    #[case("igv://goto", "/goto")]
+    #[case(" igv://goto?locus=TP53\n", "/goto?locus=TP53")]
+    fn translates_links(#[case] link: &str, #[case] expected: &str) {
+        assert_eq!(to_port_path(link).unwrap(), expected);
+    }
+
+    #[rstest]
+    #[case("http://localhost:60151/goto?locus=TP53", "Not an igv:// link")]
+    #[case("igvx://goto", "Not an igv:// link")]
+    #[case("igv://ping", "Unknown IGV endpoint \"ping\"")]
+    #[case("igv://goto:80?locus=TP53", "Unknown IGV endpoint")]
+    #[case("igv://execute", "needs a command")]
+    #[case("igv://execute?command=exit", "\"exit\"")]
+    #[case("igv://execute?command=saveSession%20/tmp/x.xml", "\"savesession\"")]
+    #[case("igv://execute?command=snapshot", "\"snapshot\"")]
+    #[case("igv://execute?command=preference%20X%20Y", "\"preference\"")]
+    #[case("igv://execute?command=sort&command=exit", "\"exit\"")]
+    #[case("igv://execute?c%6Fmmand=exit", "\"exit\"")]
+    #[case("igv://execute?command=%2573napshot", "\"snapshot\"")]
+    #[case("igv://execute?command=goto%250Aexit", "line breaks")]
+    #[case("igv://execute?command=", "\"\"")]
+    fn refuses_links(#[case] link: &str, #[case] message: &str) {
+        let error = to_port_path(link).unwrap_err().to_string();
+        assert!(error.contains(message), "{error}");
+    }
+
+    #[rstest]
+    #[case("a+b%20c", "a b c")]
+    #[case("100%", "100%")]
+    #[case("%zz%4", "%zz%4")]
+    #[case("%C3%A9", "é")]
+    fn decodes(#[case] value: &str, #[case] expected: &str) {
+        assert_eq!(decode(value), expected);
+    }
+
+    #[test]
+    fn makes_goto_links() {
+        let request = LinkRequest {
+            locus: Some("TP53 EGFR".into()),
+            ..LinkRequest::default()
+        };
+        assert_eq!(make_link(&request).unwrap(), "igv://goto?locus=TP53+EGFR");
+    }
+
+    #[test]
+    fn needs_something_to_link() {
+        assert!(make_link(&LinkRequest::default()).is_err());
+    }
+
+    #[test]
+    fn makes_load_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let bam = dir.path().join("a.bam");
+        std::fs::write(&bam, b"").unwrap();
+        let request = LinkRequest {
+            files: vec![bam.display().to_string(), "https://x.org/b.bam".into()],
+            index: vec!["missing.bai".into()],
+            genome: Some("hg38".into()),
+            name: Some("A,B".into()),
+            merge: Some("false".into()),
+            locus: Some("chr1:1-100".into()),
+        };
+        let expected = format!(
+            "igv://load?file={}%2Chttps%3A%2F%2Fx.org%2Fb.bam&index=missing.bai&genome=hg38\
+             &name=A%2CB&merge=false&locus=chr1%3A1-100",
+            form_encode(&bam.display().to_string())
+        );
+        assert_eq!(make_link(&request).unwrap(), expected);
+    }
+
+    #[test]
+    fn makes_relative_paths_absolute() {
+        let cwd = std::env::current_dir().unwrap();
+        assert_eq!(
+            absolute("Cargo.toml"),
+            cwd.join("Cargo.toml").display().to_string()
+        );
+        assert_eq!(absolute("missing.bam"), "missing.bam");
+    }
+}

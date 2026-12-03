@@ -1,0 +1,245 @@
+//! Find, start, and talk to IGV desktop over its batch port.
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+use std::{env, fs, thread};
+
+use anyhow::{Context, Result, bail};
+
+use crate::link::to_port_path;
+
+/// The port IGV listens on unless its preferences say otherwise.
+pub const DEFAULT_PORT: u16 = 60151;
+
+/// Return the port IGV listens on.
+///
+/// The `IGVLINK_PORT` environment variable wins, then `PORT_NUMBER` in IGV's preferences file,
+/// which is `~/igv/prefs.properties` when `prefs` is `None`.
+pub fn igv_port(prefs: Option<&Path>) -> u16 {
+    if let Some(port) = env::var("IGVLINK_PORT")
+        .ok()
+        .and_then(|port| port.trim().parse().ok())
+    {
+        return port;
+    }
+    let default_prefs = home().join("igv").join("prefs.properties");
+    let Ok(text) = fs::read(prefs.unwrap_or(&default_prefs)) else {
+        return DEFAULT_PORT;
+    };
+    String::from_utf8_lossy(&text)
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .find(|(key, _)| key.trim() == "PORT_NUMBER")
+        .and_then(|(_, value)| value.trim().parse().ok())
+        .unwrap_or(DEFAULT_PORT)
+}
+
+/// Return the user's home directory.
+pub fn home() -> PathBuf {
+    env::var_os("HOME")
+        .or_else(|| env::var_os("USERPROFILE"))
+        .map_or_else(|| PathBuf::from("."), PathBuf::from)
+}
+
+/// Send a GET request for `path` to IGV on `port`, and return the response body.
+///
+/// IGV answers `204 No Content` on success and `200` with a message otherwise, so an empty body
+/// means the request succeeded.
+pub fn request(port: u16, path: &str, timeout: Duration) -> std::io::Result<String> {
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let mut stream = TcpStream::connect_timeout(&address, timeout)?;
+    stream.set_read_timeout(Some(timeout))?;
+    stream.set_write_timeout(Some(timeout))?;
+    write!(
+        stream,
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+    )?;
+    let mut response = Vec::new();
+    let _ = stream.read_to_end(&mut response)?;
+    let response = String::from_utf8_lossy(&response);
+    let body = response.split_once("\r\n\r\n").map_or("", |(_, body)| body);
+    Ok(body.trim().to_string())
+}
+
+/// Return whether IGV answers on `port`.
+pub fn is_running(port: u16) -> bool {
+    request(port, "/ping", Duration::from_secs(2)).is_ok()
+}
+
+/// Return the command that starts IGV.
+///
+/// The `IGVLINK_IGV` environment variable wins, run through the shell, then the most recently
+/// installed `IGV*.app` on macOS, then `igv` on the `PATH`.
+pub fn launch_command() -> Result<Command> {
+    if let Some(command) = env::var("IGVLINK_IGV")
+        .ok()
+        .filter(|c| !c.trim().is_empty())
+    {
+        return Ok(shell(&command));
+    }
+    if cfg!(target_os = "macos")
+        && let Some(app) =
+            newest_app(&[PathBuf::from("/Applications"), home().join("Applications")])
+    {
+        let mut command = Command::new("open");
+        let _ = command.arg("-a").arg(app);
+        return Ok(command);
+    }
+    match which("igv") {
+        Some(igv) => Ok(Command::new(igv)),
+        None => {
+            bail!("Cannot find IGV: install it, or set IGVLINK_IGV to the command that starts it")
+        }
+    }
+}
+
+/// Return a command that runs `line` through the platform's shell.
+fn shell(line: &str) -> Command {
+    if cfg!(windows) {
+        let mut command = Command::new("cmd");
+        let _ = command.arg("/C").arg(line);
+        command
+    } else {
+        let mut command = Command::new("/bin/sh");
+        let _ = command.arg("-c").arg(format!("exec {line}"));
+        command
+    }
+}
+
+/// Return the most recently modified `IGV*.app` bundle in the folders.
+fn newest_app(folders: &[PathBuf]) -> Option<PathBuf> {
+    folders
+        .iter()
+        .filter_map(|folder| fs::read_dir(folder).ok())
+        .flatten()
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            let path = entry.path();
+            let is_app = path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("app"));
+            is_app && entry.file_name().to_string_lossy().starts_with("IGV")
+        })
+        .max_by_key(|entry| entry.metadata().and_then(|m| m.modified()).ok())
+        .map(|entry| entry.path())
+}
+
+/// Return the first executable called `name` on the `PATH`.
+pub fn which(name: &str) -> Option<PathBuf> {
+    let names: Vec<String> = if cfg!(windows) {
+        ["exe", "bat", "cmd"]
+            .iter()
+            .map(|ext| format!("{name}.{ext}"))
+            .collect()
+    } else {
+        vec![name.to_string()]
+    };
+    env::split_paths(&env::var_os("PATH")?)
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+        .find(|path| is_executable(path))
+}
+
+#[cfg(unix)]
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn is_executable(path: &Path) -> bool {
+    path.is_file()
+}
+
+/// Start IGV in the background, detached from this process.
+pub fn launch() -> Result<()> {
+    let mut command = launch_command()?;
+    let _ = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let _ = command.process_group(0);
+    }
+    let _ = command.spawn().context("Cannot start IGV")?;
+    Ok(())
+}
+
+/// Wait for IGV to answer on `port`, failing after `timeout`.
+pub fn wait_until_running(port: u16, timeout: Duration) -> Result<()> {
+    let deadline = Instant::now() + timeout;
+    while !is_running(port) {
+        if Instant::now() > deadline {
+            bail!(
+                "IGV did not answer on port {port} within {} seconds; check that \
+                 View > Preferences > Advanced > Enable port is on",
+                timeout.as_secs()
+            );
+        }
+        thread::sleep(Duration::from_millis(500));
+    }
+    Ok(())
+}
+
+/// Carry out an `igv://` link in IGV desktop, starting IGV first if `start` is set and IGV is not
+/// running, and return IGV's response, which is empty when it has nothing to report.
+pub fn open_link(link: &str, start: bool, timeout: Duration) -> Result<String> {
+    let port = igv_port(None);
+    let path = to_port_path(link)?;
+    if !is_running(port) {
+        if !start {
+            bail!("IGV is not running on port {port}");
+        }
+        launch()?;
+        wait_until_running(port, timeout)?;
+    }
+    let response =
+        request(port, &path, timeout).with_context(|| format!("IGV did not carry out {link}"))?;
+    if response.to_ascii_lowercase().starts_with("error") {
+        bail!("{response}");
+    }
+    Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_port_from_prefs() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefs = dir.path().join("prefs.properties");
+        fs::write(&prefs, "SAM.SHOW_SOFT_CLIPPED=true\nPORT_NUMBER = 60200\n").unwrap();
+        if env::var_os("IGVLINK_PORT").is_none() {
+            assert_eq!(igv_port(Some(&prefs)), 60200);
+        }
+        fs::write(&prefs, "PORT_NUMBER=nope\n").unwrap();
+        if env::var_os("IGVLINK_PORT").is_none() {
+            assert_eq!(igv_port(Some(&prefs)), DEFAULT_PORT);
+            assert_eq!(igv_port(Some(&dir.path().join("missing"))), DEFAULT_PORT);
+        }
+    }
+
+    #[test]
+    fn finds_the_newest_app() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(newest_app(&[dir.path().to_path_buf()]), None);
+        fs::create_dir(dir.path().join("IGV_2.18.0.app")).unwrap();
+        thread::sleep(Duration::from_millis(20));
+        fs::create_dir(dir.path().join("IGV_2.19.8.app")).unwrap();
+        fs::create_dir(dir.path().join("Other.app")).unwrap();
+        assert_eq!(
+            newest_app(&[dir.path().to_path_buf(), dir.path().join("missing")]),
+            Some(dir.path().join("IGV_2.19.8.app"))
+        );
+    }
+
+    #[test]
+    fn times_out_waiting() {
+        let error = wait_until_running(1, Duration::ZERO).unwrap_err();
+        assert!(error.to_string().contains("did not answer"));
+    }
+}
