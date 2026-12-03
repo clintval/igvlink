@@ -56,15 +56,19 @@ function watchForIgv() {
     return;
   }
   const opened = Date.now();
-  const timer = setInterval(() => {
+  let timer;
+  const check = () => {
     const elapsed = Date.now() - opened;
     if (elapsed > 120000) {
       clearInterval(timer);
     } else if (elapsed > 500 && !document.hasFocus()) {
       clearInterval(timer);
+      window.removeEventListener("blur", check);
       leave();
     }
-  }, 250);
+  };
+  window.addEventListener("blur", check);
+  timer = setInterval(check, 250);
 }
 
 // Close this tab if the browser allows it, or else go back to the page with the link.
