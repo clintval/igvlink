@@ -187,6 +187,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y musl-tools
 
       - name: Build the binary
+        shell: bash
         env:
           TARGET: ${{ matrix.target }}
         run: cargo build --locked --profile dist --target "$TARGET"
