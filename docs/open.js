@@ -35,13 +35,18 @@ function openLink() {
   link.href = given;
   link.textContent = given;
   show("opening");
-  window.addEventListener("blur", () => {
-    window.addEventListener("focus", leave, { once: true });
-  }, { once: true });
+  const opened = Date.now();
+  window.addEventListener("blur", function leaveOnce() {
+    if (Date.now() - opened > 750) {
+      window.removeEventListener("blur", leaveOnce);
+      leave();
+    }
+  });
   window.location.replace(given);
 }
 
-// When the browser regains focus after IGV opened, close this tab if allowed, or else go back.
+// Close this tab once IGV takes focus, if the browser allows it, or else go back. Blurs in the
+// first moments come from the browser asking to open igvlink, and leaving then would cancel it.
 function leave() {
   window.close();
   if (!window.closed && window.history.length > 1) {
