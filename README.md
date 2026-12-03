@@ -81,7 +81,12 @@ igvlink open 'igv://goto?locus=TP53'
 | `IGVLINK_PORT` | `PORT_NUMBER` in `~/igv/prefs.properties`, else `60151`  | The port IGV listens on     |
 | `IGVLINK_IGV`  | The newest `IGV*.app` on macOS, else `igv` on the `PATH` | The command that starts IGV |
 
-Errors appear as desktop notifications and in `igvlink.log`, in `~/Library/Application Support/igvlink/` on macOS and `~/.local/share/igvlink/` on Linux.
+Errors appear as desktop notifications and in `igvlink.log`:
+
+| Platform | Log folder                               |
+| -------- | ---------------------------------------- |
+| macOS    | `~/Library/Application Support/igvlink/` |
+| Linux    | `~/.local/share/igvlink/`                |
 
 ## Development
 
