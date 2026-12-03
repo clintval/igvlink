@@ -45,7 +45,7 @@ The publish workflow then:
 - updates `igvlink.rb` in [clintval/homebrew-igvlink](https://github.com/clintval/homebrew-igvlink) with the new tag and checksum
 
 The bioconda bot opens a pull request to [bioconda-recipes](https://github.com/bioconda/bioconda-recipes) for each new release.
-The first release is submitted by hand from `packaging/bioconda/meta.yaml`.
+The recipe lives at [recipes/igvlink](https://github.com/bioconda/bioconda-recipes/tree/master/recipes/igvlink).
 
 The checksum of a release's source archive is:
 
