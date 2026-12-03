@@ -4,12 +4,8 @@
 
 Open `igv://` links in [IGV desktop](https://igv.org/doc/desktop/), starting IGV when it is not running.
 
-- [igv://goto?locus=TP53](https://clintval.github.io/igvlink/#igv://goto?locus=TP53)
-- [igv://load?file=https%3A%2F%2Fs3.amazonaws.com%2Fjbrowse.org%2Fgenomes%2FGRCh38%2Falignments%2FNA12878%2FNA12878.alt_bwamem_GRCh38DH.20150826.CEU.exome.cram&genome=hg38&locus=chr17:7661779-7687538](https://clintval.github.io/igvlink/#igv://load?file=https%3A%2F%2Fs3.amazonaws.com%2Fjbrowse.org%2Fgenomes%2FGRCh38%2Falignments%2FNA12878%2FNA12878.alt_bwamem_GRCh38DH.20150826.CEU.exome.cram&genome=hg38&locus=chr17:7661779-7687538)
-
-IGV desktop already accepts commands at `http://localhost:60151`, but only while it is running with its port enabled.
-An `igv://` link works whether or not IGV is open: igvlink starts IGV, waits for its port, and then passes the request on.
-Links work anywhere your operating system opens links: a browser, an HTML report, a notebook, or `open` in a terminal.
+- [Go to TP53](https://clintval.github.io/igvlink/#igv://goto?locus=TP53)
+- [Load the NA12878 exome (hg38) at TP53](https://clintval.github.io/igvlink/#igv://load?file=https%3A%2F%2Fs3.amazonaws.com%2Fjbrowse.org%2Fgenomes%2FGRCh38%2Falignments%2FNA12878%2FNA12878.alt_bwamem_GRCh38DH.20150826.CEU.exome.cram&genome=hg38&locus=chr17:7661779-7687538)
 
 ## Install
 

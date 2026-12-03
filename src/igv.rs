@@ -46,7 +46,8 @@ pub fn home() -> PathBuf {
 /// Send a GET request for `path` to IGV on `port`, and return the response body.
 ///
 /// IGV answers `204 No Content` on success and `200` with a message otherwise, so an empty body
-/// means the request succeeded.
+/// means the request succeeded. IGV closes the connection without answering when a request fails
+/// inside it, such as a `goto` before a genome has loaded; that is an `UnexpectedEof` error.
 pub fn request(port: u16, path: &str, timeout: Duration) -> std::io::Result<String> {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let mut stream = TcpStream::connect_timeout(&address, timeout)?;
@@ -57,10 +58,60 @@ pub fn request(port: u16, path: &str, timeout: Duration) -> std::io::Result<Stri
         "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
     )?;
     let mut response = Vec::new();
-    let _ = stream.read_to_end(&mut response)?;
+    match stream.read_to_end(&mut response) {
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+            ) => {}
+        result => {
+            let _ = result?;
+        }
+    }
     let response = String::from_utf8_lossy(&response);
-    let body = response.split_once("\r\n\r\n").map_or("", |(_, body)| body);
+    let (head, body) = response.split_once("\r\n\r\n").unwrap_or((&response, ""));
+    let status = head.split_whitespace().nth(1).unwrap_or("");
+    if !head.starts_with("HTTP/") || !status.starts_with('2') {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::UnexpectedEof,
+            "IGV closed the connection without answering",
+        ));
+    }
     Ok(body.trim().to_string())
+}
+
+/// Wait up to `timeout` for IGV to finish loading a genome, since IGV opens its port first.
+///
+/// A genome IGV does not list has no path, so this gives up quietly rather than failing.
+fn wait_for_genome(port: u16, timeout: Duration) {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        let genome = request(
+            port,
+            "/execute?command=currentGenomePath",
+            Duration::from_secs(5),
+        );
+        if genome.is_ok_and(|path| !path.is_empty()) {
+            return;
+        }
+        thread::sleep(Duration::from_millis(500));
+    }
+}
+
+/// Send a request, retrying while IGV closes the connection without answering, until `timeout`.
+fn request_with_retries(port: u16, path: &str, timeout: Duration) -> std::io::Result<String> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match request(port, path, timeout) {
+            Err(error)
+                if error.kind() == std::io::ErrorKind::UnexpectedEof
+                    && Instant::now() < deadline =>
+            {
+                thread::sleep(Duration::from_secs(1));
+            }
+            result => return result,
+        }
+    }
 }
 
 /// Return whether IGV answers on `port`.
@@ -195,9 +246,10 @@ pub fn open_link(link: &str, start: bool, timeout: Duration) -> Result<String> {
         }
         launch()?;
         wait_until_running(port, timeout)?;
+        wait_for_genome(port, timeout.min(Duration::from_secs(30)));
     }
-    let response =
-        request(port, &path, timeout).with_context(|| format!("IGV did not carry out {link}"))?;
+    let response = request_with_retries(port, &path, timeout)
+        .with_context(|| format!("IGV did not carry out {link}"))?;
     if response.to_ascii_lowercase().starts_with("error") {
         bail!("{response}");
     }
@@ -235,6 +287,47 @@ mod tests {
             newest_app(&[dir.path().to_path_buf(), dir.path().join("missing")]),
             Some(dir.path().join("IGV_2.19.8.app"))
         );
+    }
+
+    /// Answer each connection on a fresh port with the next of `replies`, where `None` closes the
+    /// connection without answering.
+    fn serve(replies: Vec<Option<&'static str>>) -> u16 {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            for (reply, stream) in replies.into_iter().zip(listener.incoming()) {
+                let mut stream = stream.unwrap();
+                let mut buffer = [0; 1024];
+                let _ = stream.read(&mut buffer).unwrap();
+                if let Some(reply) = reply {
+                    stream.write_all(reply.as_bytes()).unwrap();
+                }
+            }
+        });
+        port
+    }
+
+    #[test]
+    fn fails_when_igv_closes_without_answering() {
+        let port = serve(vec![None]);
+        let error = request(port, "/goto?locus=TP53", Duration::from_secs(5)).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof);
+    }
+
+    #[test]
+    fn retries_until_igv_answers() {
+        let port = serve(vec![None, None, Some("HTTP/1.1 204 No Content\r\n\r\n")]);
+        let response = request_with_retries(port, "/goto?locus=TP53", Duration::from_secs(10));
+        assert_eq!(response.unwrap(), "");
+    }
+
+    #[test]
+    fn waits_for_a_genome() {
+        let reply = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nhg38";
+        let port = serve(vec![Some("HTTP/1.1 200 OK\r\n\r\n"), Some(reply)]);
+        let started = Instant::now();
+        wait_for_genome(port, Duration::from_secs(10));
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 
     #[test]

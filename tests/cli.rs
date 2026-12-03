@@ -25,6 +25,8 @@ fn fake_igv(listener: TcpListener, reply: &'static str) -> Receiver<String> {
             }
             let body = if request.starts_with("GET /ping ") {
                 ""
+            } else if request.contains("currentGenomePath") {
+                "/genomes/hg38.json"
             } else {
                 reply
             };
