@@ -13,16 +13,16 @@ Magically open `igv://` links in [IGV](https://igv.org/doc/desktop/), starting I
 
 ## Install
 
-```console
-❯ pixi global install -c conda-forge -c bioconda igvlink
+```bash
+pixi global install -c conda-forge -c bioconda igvlink
 ```
 
-```console
-❯ brew install clintval/igvlink/igvlink
+```bash
+brew install clintval/igvlink/igvlink
 ```
 
-```console
-❯ cargo install igvlink
+```bash
+cargo install igvlink
 ```
 
 ## Register IGV Deep Links
