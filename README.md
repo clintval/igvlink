@@ -26,6 +26,8 @@ Make igvlink the handler of `igv://` links, once per user:
 igvlink register
 ```
 
+Registration saves your shell's `PATH`, so links opened from a browser can still find IGV.
+
 | Platform | What registration does                                                                |
 | -------- | ------------------------------------------------------------------------------------- |
 | macOS    | Builds a background app at `~/Applications/igvlink.app` that claims the `igv` scheme  |
