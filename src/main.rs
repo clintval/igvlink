@@ -4,8 +4,8 @@ use std::path::Path;
 use std::process::{Command, ExitCode};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use clap::builder::styling::{AnsiColor, Effects, Styles};
-use clap::{Parser, Subcommand};
+use clap::builder::styling::{AnsiColor, Effects, Style, Styles};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use igvlink::igv::{igv_port, open_link, which};
 use igvlink::link::{LinkRequest, WEB_OPENER, make_link, to_port_paths};
 use igvlink::register::{register, unregister};
@@ -19,6 +19,12 @@ const STYLES: Styles = Styles::styled()
     .error(AnsiColor::Red.on_default().effects(Effects::BOLD))
     .valid(AnsiColor::Cyan.on_default().effects(Effects::BOLD))
     .invalid(AnsiColor::Yellow.on_default().effects(Effects::BOLD));
+
+/// The one-line description at the top of the help, in the same color as the [`FOOTER`].
+const TITLE: Style = AnsiColor::Magenta.on_default();
+
+/// The license and attribution at the bottom of the help.
+const FOOTER: Style = AnsiColor::Magenta.on_default();
 
 /// Magically open igv:// links in IGV desktop, starting IGV when it is not running.
 ///
@@ -97,8 +103,50 @@ enum Commands {
     Unregister,
 }
 
+/// Paint `text` with `style`, or leave it plain when `color` is off.
+fn paint(style: Style, text: &str, color: bool) -> String {
+    if color {
+        format!("{}{text}{}", style.render(), style.render_reset())
+    } else {
+        text.to_string()
+    }
+}
+
+/// Paint the first line of `text` in the [`TITLE`] color.
+fn title_first_line(text: &str, color: bool) -> String {
+    match text.split_once('\n') {
+        Some((first, rest)) => format!("{}\n{rest}", paint(TITLE, first, color)),
+        None => paint(TITLE, text, color),
+    }
+}
+
+/// Build the command line with a colored title and a license footer on every help page.
+fn command(color: bool) -> clap::Command {
+    let footer = paint(FOOTER, "MIT License 2026 · Clint Valentine", color);
+    let mut command = Cli::command().color(if color {
+        clap::ColorChoice::Always
+    } else {
+        clap::ColorChoice::Never
+    });
+    if let Some(about) = command.get_about().map(ToString::to_string) {
+        command = command.about(title_first_line(&about, color));
+    }
+    if let Some(long_about) = command.get_long_about().map(ToString::to_string) {
+        command = command.long_about(title_first_line(&long_about, color));
+    }
+    command
+        .after_help(footer.clone())
+        .after_long_help(footer.clone())
+        .mut_subcommands(|sub| {
+            sub.after_help(footer.clone())
+                .after_long_help(footer.clone())
+        })
+}
+
 fn main() -> ExitCode {
-    match Cli::parse().command {
+    let color = std::env::var_os("NO_COLOR").is_none();
+    let cli = Cli::from_arg_matches(&command(color).get_matches()).unwrap_or_else(|e| e.exit());
+    match cli.command {
         Commands::Open {
             link,
             no_start,

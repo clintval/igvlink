@@ -226,3 +226,40 @@ fn the_handler_script_logs_what_it_did() {
     let log = std::fs::read_to_string(dir.path().join("igvlink.log")).unwrap();
     assert!(log.ends_with("igv://goto?locus=EGFR OK\n"), "{log}");
 }
+
+#[test]
+fn help_ends_with_the_license_footer() {
+    for args in [
+        &["--help"][..],
+        &["-h"],
+        &["open", "--help"],
+        &["link", "-h"],
+    ] {
+        let _ = igvlink(60151)
+            .env("NO_COLOR", "1")
+            .args(args)
+            .assert()
+            .success()
+            .stdout(predicate::str::ends_with(
+                "MIT License 2026 · Clint Valentine\n",
+            ));
+    }
+}
+
+#[test]
+fn help_opens_and_closes_in_magenta() {
+    let output = igvlink(60151)
+        .env_remove("NO_COLOR")
+        .arg("--help")
+        .output()
+        .unwrap();
+    let help = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        help.starts_with("\x1b[35mMagically open igv:// links"),
+        "{help}"
+    );
+    assert!(
+        help.ends_with("\x1b[35mMIT License 2026 · Clint Valentine\x1b[0m\n"),
+        "{help}"
+    );
+}
