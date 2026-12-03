@@ -90,6 +90,10 @@ igvlink open 'igv://goto?locus=TP53'
 | `IGVLINK_PORT` | `PORT_NUMBER` in `~/igv/prefs.properties`, else `60151`  | The port IGV listens on     |
 | `IGVLINK_IGV`  | The newest `IGV*.app` on macOS, else `igv` on the `PATH` | The command that starts IGV |
 
+When IGV is not running, igvlink starts it with the link's genome, files and locus as IGV's own
+command-line arguments, since IGV would undo a locus sent while its startup genome loads. The
+command in `IGVLINK_IGV` receives those arguments after its own.
+
 Errors appear as desktop notifications and in `igvlink.log`:
 
 | Platform | Log folder                               |
