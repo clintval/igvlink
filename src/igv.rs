@@ -8,7 +8,7 @@ use std::{env, fs, thread};
 
 use anyhow::{Context, Result, bail};
 
-use crate::link::to_port_path;
+use crate::link::to_port_paths;
 
 /// The port IGV listens on unless its preferences say otherwise.
 pub const DEFAULT_PORT: u16 = 60151;
@@ -244,7 +244,7 @@ pub fn wait_until_running(port: u16, timeout: Duration) -> Result<()> {
 /// running, and return IGV's response, which is empty when it has nothing to report.
 pub fn open_link(link: &str, start: bool, timeout: Duration) -> Result<String> {
     let port = igv_port(None);
-    let path = to_port_path(link)?;
+    let paths = to_port_paths(link)?;
     match probe(port, Duration::from_secs(3)) {
         PortState::Answering => {}
         PortState::Stuck => bail!(
@@ -258,7 +258,16 @@ pub fn open_link(link: &str, start: bool, timeout: Duration) -> Result<String> {
             wait_for_genome(port, timeout.min(Duration::from_secs(30)));
         }
     }
-    let response = request(port, &path, timeout).map_err(|error| {
+    let mut response = String::new();
+    for path in paths {
+        response = send(port, &path, link, timeout)?;
+    }
+    Ok(response)
+}
+
+/// Send one request of a link to IGV, and fail with an explanation if IGV does not carry it out.
+fn send(port: u16, path: &str, link: &str, timeout: Duration) -> Result<String> {
+    let response = request(port, path, timeout).map_err(|error| {
         if error.kind() == std::io::ErrorKind::UnexpectedEof {
             anyhow::anyhow!(
                 "IGV hit an internal error carrying out {link}; if later links do nothing, quit \

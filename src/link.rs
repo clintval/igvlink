@@ -13,6 +13,10 @@ pub const WEB_OPENER: &str = "https://clintval.github.io/igvlink/#";
 /// The HTTP endpoints of IGV's batch port that a link may reach.
 pub const ENDPOINTS: [&str; 4] = ["", "load", "goto", "execute"];
 
+/// Query parameters that name a file for IGV's `/load` endpoint, which applies `locus` only after
+/// loading a file.
+const FILE_PARAMS: [&str; 5] = ["file", "bigDataURL", "sessionURL", "dataURL", "hubURL"];
+
 /// IGV batch commands a link may run: none of them write files, change preferences or
 /// credentials, run external tools, or quit IGV.
 pub const SAFE_BATCH_COMMANDS: [&str; 43] = [
@@ -100,6 +104,46 @@ pub fn to_port_path(link: &str) -> Result<String> {
     } else {
         format!("/{endpoint}?{query}")
     })
+}
+
+/// Translate an `igv://` link into the requests on IGV's batch port that carry it out, in order.
+///
+/// IGV ignores `locus` in a `/load` request without a file, so a link that loads only a genome and
+/// goes to a locus becomes a `/load` of the genome followed by a `/goto`.
+///
+/// ```
+/// use igvlink::link::to_port_paths;
+///
+/// let paths = to_port_paths("igv://load?genome=hg38&locus=TP53").unwrap();
+/// assert_eq!(paths, ["/load?genome=hg38", "/goto?locus=TP53"]);
+/// ```
+pub fn to_port_paths(link: &str) -> Result<Vec<String>> {
+    let path = to_port_path(link)?;
+    let Some(query) = path.strip_prefix("/load?") else {
+        return Ok(vec![path]);
+    };
+    let key = |pair: &&str| decode(pair.split_once('=').map_or(*pair, |(key, _)| key));
+    let pairs: Vec<&str> = query.split('&').collect();
+    let has_file = pairs
+        .iter()
+        .any(|pair| FILE_PARAMS.contains(&key(pair).as_str()));
+    let Some(locus) = pairs.iter().rev().find(|pair| key(pair) == "locus") else {
+        return Ok(vec![path]);
+    };
+    if has_file {
+        return Ok(vec![path]);
+    }
+    let rest: Vec<&str> = pairs
+        .iter()
+        .filter(|pair| key(pair) != "locus")
+        .copied()
+        .collect();
+    let mut paths = Vec::new();
+    if !rest.is_empty() {
+        paths.push(format!("/load?{}", rest.join("&")));
+    }
+    paths.push(format!("/goto?{locus}"));
+    Ok(paths)
 }
 
 /// Return what follows `igv:` in a link, ignoring the case of the scheme.
@@ -316,6 +360,17 @@ mod tests {
     fn refuses_links(#[case] link: &str, #[case] message: &str) {
         let error = to_port_path(link).unwrap_err().to_string();
         assert!(error.contains(message), "{error}");
+    }
+
+    #[rstest]
+    #[case("igv://goto?locus=TP53", &["/goto?locus=TP53"])]
+    #[case("igv://load?genome=hg38&locus=TP53", &["/load?genome=hg38", "/goto?locus=TP53"])]
+    #[case("igv://load?locus=TP53&genome=hg19&name=x", &["/load?genome=hg19&name=x", "/goto?locus=TP53"])]
+    #[case("igv://load?locus=TP53", &["/goto?locus=TP53"])]
+    #[case("igv://load?file=a.bam&locus=TP53", &["/load?file=a.bam&locus=TP53"])]
+    #[case("igv://load?genome=hg38", &["/load?genome=hg38"])]
+    fn splits_genome_loads_with_a_locus(#[case] link: &str, #[case] expected: &[&str]) {
+        assert_eq!(to_port_paths(link).unwrap(), expected);
     }
 
     #[rstest]

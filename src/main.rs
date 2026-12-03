@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use clap::builder::styling::{AnsiColor, Effects, Styles};
 use clap::{Parser, Subcommand};
 use igvlink::igv::{igv_port, open_link, which};
-use igvlink::link::{LinkRequest, WEB_OPENER, make_link, to_port_path};
+use igvlink::link::{LinkRequest, WEB_OPENER, make_link, to_port_paths};
 use igvlink::register::{register, unregister};
 
 /// Cargo's color style.
@@ -163,9 +163,14 @@ fn report(result: anyhow::Result<String>) -> ExitCode {
 
 fn open(link: &str, start: bool, timeout: Duration, dry_run: bool, notify: bool) -> ExitCode {
     if dry_run {
-        return report(
-            to_port_path(link).map(|path| format!("http://127.0.0.1:{}{path}", igv_port(None))),
-        );
+        return report(to_port_paths(link).map(|paths| {
+            let port = igv_port(None);
+            let urls: Vec<String> = paths
+                .iter()
+                .map(|path| format!("http://127.0.0.1:{port}{path}"))
+                .collect();
+            urls.join("\n")
+        }));
     }
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
